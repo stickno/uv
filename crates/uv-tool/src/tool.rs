@@ -262,6 +262,7 @@ impl Tool {
     /// builds. Isolated build dependencies can be absent from the installation.
     pub(crate) fn prepare_source_exclusions(
         &mut self,
+        name: &PackageName,
         environment: &PythonEnvironment,
     ) -> Result<(), crate::Error> {
         let additional = self
@@ -271,10 +272,12 @@ impl Tool {
             let packages = SitePackages::from_environment(environment).map_err(|err| {
                 crate::Error::EnvironmentRead(environment.root().to_path_buf(), err.to_string())
             })?;
-            if packages
-                .iter()
-                .any(|dist| additional.contains(dist.name()) || !dist.is_prebuilt_wheel())
-            {
+            // The tool itself is selected explicitly. Only its dependencies
+            // can be selected via `tool.uv.sources`.
+            if packages.iter().any(|dist| {
+                (dist.name() != name && additional.contains(dist.name()))
+                    || !dist.is_prebuilt_wheel()
+            }) {
                 self.build_defaults
                     .use_effective_source_exclusions(&self.options);
             }

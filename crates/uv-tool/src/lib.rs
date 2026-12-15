@@ -228,7 +228,7 @@ impl InstalledTools {
         environment: &PythonEnvironment,
         mut tool: Tool,
     ) -> Result<(), Error> {
-        tool.prepare_source_exclusions(environment)?;
+        tool.prepare_source_exclusions(name, environment)?;
         let tool_receipt = ToolReceipt::from(tool);
         let path = self.tool_dir(name).join("uv-receipt.toml");
 
