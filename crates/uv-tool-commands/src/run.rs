@@ -1111,7 +1111,6 @@ async fn get_or_create_environment(
                 if options.matches_for_reuse(
                     &requirement.name,
                     receipt.options(),
-                    &receipt.build_defaults().rules.overrides,
                     site_packages.iter(),
                 ) {
                     let ResolverInstallerSettings {
