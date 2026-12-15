@@ -8,9 +8,9 @@ use serde::{Deserialize, Serialize};
 use uv_cache_info::CacheKey;
 use uv_configuration::{
     AddBoundsKind, AnnotationStyle, Attestations, BuildIsolation, BuildOptions, ExcludeDependency,
-    ExcludeNewerPackage, ForkStrategy, IndexStrategy, KeyringProviderType, PackageNameSpecifier,
-    PrereleaseMode, PrereleasePackage, ProxyUrl, Reinstall, RequiredVersion, ResolutionMode,
-    TargetTriple, TrustedHost, TrustedPublishing, Upgrade,
+    ExcludeNewerPackage, ForkStrategy, IndexStrategy, KeyringProviderType, NoSources,
+    PackageNameSpecifier, PrereleaseMode, PrereleasePackage, ProxyUrl, Reinstall, RequiredVersion,
+    ResolutionMode, TargetTriple, TrustedHost, TrustedPublishing, Upgrade,
     serialize_exclude_newer_package_with_spans,
 };
 use uv_distribution_types::{
@@ -715,7 +715,7 @@ pub struct ResolverInstallerOptions {
 
 /// Keep the first occurrence of each package. Older versions of `uvx` compare
 /// the order of the package names in the receipt with the command line.
-fn normalize_package_names(packages: Option<Vec<PackageName>>) -> Option<Vec<PackageName>> {
+pub fn normalize_package_names(packages: Option<Vec<PackageName>>) -> Option<Vec<PackageName>> {
     let mut packages = packages.filter(|names| !names.is_empty())?;
     let mut seen = BTreeSet::new();
     packages.retain(|name| seen.insert(name.clone()));
@@ -898,6 +898,7 @@ impl ResolverInstallerOptions {
         let mut options = self.combine(defaults);
         options.no_build_package = normalize_package_names(options.no_build_package);
         options.no_binary_package = normalize_package_names(options.no_binary_package);
+        options.no_sources_package = normalize_package_names(options.no_sources_package);
         options
     }
 
@@ -2748,6 +2749,7 @@ impl ToolOptions {
     /// local wheel by name can select a different tool from the registry.
     pub fn matches_for_reuse<'a>(
         self,
+        tool: &PackageName,
         receipt: &Self,
         overrides: &BTreeSet<PackageName>,
         mut installed: impl Iterator<Item = &'a InstalledDist>,
@@ -2755,27 +2757,41 @@ impl ToolOptions {
         if &self == receipt && overrides.is_empty() {
             return true;
         }
-        let (options, build) = self.split_package_options(&BTreeSet::new());
-        let (saved, saved_build) = receipt.clone().split_package_options(overrides);
+        let (options, build, sources) = self.split_package_options(&BTreeSet::new());
+        let (saved, saved_build, saved_sources) = receipt.clone().split_package_options(overrides);
         if options != saved {
             return false;
         }
-        if build == saved_build {
+        if build == saved_build && sources == saved_sources {
             return true;
         }
 
         // A prebuilt wheel satisfies a ban on source builds. For source
         // installations, a new rule may affect an isolated build dependency
         // that is absent from the installed environment.
-        installed.all(|dist| !build.no_binary_package(dist.name()) && dist.is_prebuilt_wheel())
+        installed.all(|dist| {
+            let name = dist.name();
+            // The tool is requested explicitly. `tool.uv.sources` can only
+            // change the selection of its dependencies.
+            !build.no_binary_package(name)
+                && (name == tool || sources.for_package(name) == saved_sources.for_package(name))
+                && dist.is_prebuilt_wheel()
+        })
     }
 
-    fn split_package_options(mut self, overrides: &BTreeSet<PackageName>) -> (Self, BuildOptions) {
+    fn split_package_options(
+        mut self,
+        overrides: &BTreeSet<PackageName>,
+    ) -> (Self, BuildOptions, NoSources) {
         // Only the comparison is order-independent. Older versions of `uvx`
         // compare the lists in the receipt in their original order.
-        for names in [&mut self.no_binary_package, &mut self.no_build_package]
-            .into_iter()
-            .flatten()
+        for names in [
+            &mut self.no_binary_package,
+            &mut self.no_build_package,
+            &mut self.no_sources_package,
+        ]
+        .into_iter()
+        .flatten()
         {
             names.sort_unstable();
             names.dedup();
@@ -2794,7 +2810,11 @@ impl ToolOptions {
             options.no_build,
             options.no_build_package.unwrap_or_default(),
         );
-        (self, build_options)
+        let sources = NoSources::from_args(
+            self.no_sources.take(),
+            self.no_sources_package.take().unwrap_or_default(),
+        );
+        (self, build_options, sources)
     }
 
     /// Record the upstream indexes and their artifact URLs used to resolve the tool.

@@ -1109,6 +1109,7 @@ async fn get_or_create_environment(
                 let options =
                     ToolOptions::from_options(options, &settings.resolver.index_locations);
                 if options.matches_for_reuse(
+                    &requirement.name,
                     receipt.options(),
                     &receipt.build_defaults().rules.overrides,
                     site_packages.iter(),

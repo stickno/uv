@@ -1104,6 +1104,7 @@ fn tool_run_reuses_legacy_package_exclusions() {
     context
         .tool_install()
         .arg("--offline")
+        .args(["--no-sources-package", "a"])
         .args(["--no-build-package", "b"])
         .args(["--no-binary-package", "c"])
         .arg(wheel)
@@ -1112,8 +1113,10 @@ fn tool_run_reuses_legacy_package_exclusions() {
 
     uv_snapshot!(context.filters(), context.tool_run()
         .args(["--offline", "--no-cache"])
+        .args(["--no-sources-package", "a"])
         .args(["--no-build-package", "b"])
         .args(["--no-binary-package", "c"])
+        .env(EnvVars::UV_NO_SOURCES_PACKAGE, "d simple-launcher")
         .env(EnvVars::UV_NO_BUILD_PACKAGE, "e simple-launcher")
         .env(EnvVars::UV_NO_BINARY_PACKAGE, "f")
         .arg("simple_launcher"), @"

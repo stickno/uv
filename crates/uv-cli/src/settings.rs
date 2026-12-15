@@ -48,7 +48,7 @@ use uv_settings::{
     PackageEnvironment, PipIndexOptions, PipOptions, PreviewFeaturesOption, PreviewOption,
     PublishOptions, PythonInstallMirrors, PythonListKinds, ResolverInstallerOptions,
     ResolverInstallerSchema, ResolverInstallerSettings, ResolverSettings, ToolBuildDefaults,
-    resolve_build_hash_checking, resolve_prerelease,
+    normalize_package_names, resolve_build_hash_checking, resolve_prerelease,
 };
 use uv_static::{EnvVars, parse_boolish_environment_variable};
 use uv_torch::{AmdGpuArchitecture, TorchMode};
@@ -4521,6 +4521,10 @@ fn filesystem_resolver_installer_options(
         .unwrap_or_default();
     ResolverInstallerOptions {
         indexes: environment.indexes.clone().combine(options.indexes),
+        no_sources_package: environment
+            .no_sources_package
+            .clone()
+            .combine(options.no_sources_package),
         ..options
     }
 }
@@ -4535,9 +4539,6 @@ fn apply_resolver_installer_env_defaults(
     options.require_build_hashes = options
         .require_build_hashes
         .or(environment.require_build_hashes);
-    options.no_sources_package = options
-        .no_sources_package
-        .or(environment.no_sources_package.clone());
     options
 }
 
@@ -4771,9 +4772,6 @@ impl PipSettings {
         let reinstall = reinstall.combine(top_level_reinstall);
         let reinstall_package = reinstall_package.combine(top_level_reinstall_package);
         let torch_backend = torch_backend.combine(top_level_torch_backend);
-        let args_no_sources_package = args
-            .no_sources_package
-            .or(environment.no_sources_package.clone());
 
         // Keep all CLI indexes ahead of file-based indexes, including the legacy URL options.
         let indexes = IndexOptions {
@@ -5025,9 +5023,12 @@ impl PipSettings {
                 .unwrap_or_default(),
             sources: NoSources::from_args(
                 args.no_sources.combine(no_sources),
-                args_no_sources_package
-                    .combine(no_sources_package)
-                    .unwrap_or_default(),
+                normalize_package_names(
+                    args.no_sources_package
+                        .combine(environment.no_sources_package)
+                        .combine(no_sources_package),
+                )
+                .unwrap_or_default(),
             ),
             strict: args.strict.combine(strict).unwrap_or_default(),
             upgrade: Upgrade::from_args(
