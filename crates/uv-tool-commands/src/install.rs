@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::str::FromStr;
 use uv_dispatch::PlatformState;
@@ -77,6 +78,7 @@ pub async fn install(
     force: bool,
     options: ResolverInstallerOptions,
     settings: ResolverInstallerSettings,
+    build_overrides: BTreeSet<PackageName>,
     client_builder: BaseClientBuilder<'_>,
     python_preference: PythonPreference,
     python_arch: Option<PythonArchitecture>,
@@ -466,6 +468,10 @@ pub async fn install(
 
     // Convert to tool options.
     let options = ToolOptions::from_options(options, &settings.resolver.index_locations);
+    let build_defaults = ToolBuildDefaults {
+        build_overrides,
+        ..ToolBuildDefaults::default()
+    };
     let lock_overrides = receipt_overrides
         .iter()
         .cloned()
@@ -661,13 +667,11 @@ pub async fn install(
                 if already_installed {
                     // Then we're done! Though we might need to update the receipt.
                     if *tool_receipt.options() != options
-                        || tool_receipt.build_defaults() != ToolBuildDefaults::default()
+                        || *tool_receipt.build_defaults() != build_defaults
                     {
                         installed_tools.add_tool_receipt(
                             package_name,
-                            tool_receipt
-                                .clone()
-                                .with_options(options, ToolBuildDefaults::default()),
+                            tool_receipt.clone().with_options(options, build_defaults),
                         )?;
                     }
 
@@ -837,7 +841,7 @@ pub async fn install(
                         python,
                         existing_tool_receipt.entrypoints().iter().cloned(),
                         options.clone(),
-                        ToolBuildDefaults::default(),
+                        build_defaults,
                     ),
                 )?;
                 writeln!(
@@ -1084,7 +1088,7 @@ pub async fn install(
         entrypoints,
         &installed_tools,
         &options,
-        ToolBuildDefaults::default(),
+        build_defaults,
         force || invalid_tool_receipt,
         // Only persist the Python request if it was explicitly provided
         if explicit_python_request {
