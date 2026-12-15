@@ -6,7 +6,7 @@ use serde::Deserialize;
 use toml_edit::{Array, Item, Table, Value, value};
 
 use uv_configuration::ExcludeDependency;
-use uv_distribution_types::{NameRequirementSpecification, Requirement};
+use uv_distribution_types::{Name, NameRequirementSpecification, Requirement};
 use uv_fs::{PortablePath, Simplified};
 use uv_installer::SitePackages;
 use uv_macros::DeserializeUntagged;
@@ -258,8 +258,8 @@ impl Tool {
         }
     }
 
-    /// Only omit names from the list read by older versions of `uvx` if the
-    /// exclusions do not apply to the tool or any of its installed dependencies.
+    /// Older upgraders need all exclusions unless we can rule out source
+    /// builds. Isolated build dependencies can be absent from the installation.
     pub(crate) fn prepare_source_exclusions(
         &mut self,
         environment: &PythonEnvironment,
@@ -271,9 +271,9 @@ impl Tool {
             let packages = SitePackages::from_environment(environment).map_err(|err| {
                 crate::Error::EnvironmentRead(environment.root().to_path_buf(), err.to_string())
             })?;
-            if additional
+            if packages
                 .iter()
-                .any(|name| !packages.get_packages(name).is_empty())
+                .any(|dist| additional.contains(dist.name()) || !dist.is_prebuilt_wheel())
             {
                 self.build_defaults
                     .use_effective_source_exclusions(&self.options);
