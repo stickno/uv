@@ -455,6 +455,15 @@ impl Tool {
                 "Expected an inline table".to_string(),
             ));
         };
+        // Without CLI metadata, readers infer overrides from overlapping lists
+        // in older receipts. An inactive name can appear on both lists even
+        // when the user never overrode a restriction.
+        if rules == &ToolBuildRules::default()
+            && serialized.contains_key("no-build-package")
+            && serialized.contains_key("no-binary-package")
+        {
+            table.insert("build-overrides", value(Array::new()));
+        }
         if !serialized.is_empty() {
             table.insert("options", Item::Table(serialized.into_table()));
         }
