@@ -2630,10 +2630,10 @@ impl ToolReceiptLists {
 
     /// Only keep a compatible spelling if reading it back applies the same rules.
     #[must_use]
-    fn for_options(mut self, options: &ToolOptions, overrides: &BTreeSet<PackageName>) -> Self {
+    fn for_options(mut self, options: &ToolOptions, conflicts: &BTreeSet<PackageName>) -> Self {
         let effective = self
             .clone()
-            .into_effective(options.no_build, options.no_binary, overrides);
+            .into_effective(options.no_build, options.no_binary, conflicts);
         if options.no_build != Some(false)
             && !same_package_names(
                 options.no_build_package.as_deref(),
@@ -2655,20 +2655,22 @@ impl ToolReceiptLists {
         self
     }
 
-    /// Apply resets and named exceptions before the lists reach the resolver.
+    /// In an older receipt, a name on both lists is an exception to the
+    /// global ban. New receipts mark actual conflicts separately so that
+    /// both restrictions still apply even under a global ban.
     fn into_effective(
         mut self,
         no_build: Option<bool>,
         no_binary: Option<bool>,
-        overrides: &BTreeSet<PackageName>,
+        conflicts: &BTreeSet<PackageName>,
     ) -> Self {
         if let (Some(build), Some(binary)) =
             (&mut self.build_restrictions, &mut self.wheel_restrictions)
         {
             if no_build == Some(true) && no_binary.is_none() {
-                build.retain(|name| !overrides.contains(name) || !binary.contains(name));
+                build.retain(|name| conflicts.contains(name) || !binary.contains(name));
             } else if no_binary == Some(true) && no_build.is_none() {
-                binary.retain(|name| !overrides.contains(name) || !build.contains(name));
+                binary.retain(|name| conflicts.contains(name) || !build.contains(name));
             }
         }
         self.build_restrictions =
@@ -2740,12 +2742,8 @@ impl ToolBuildDefaults {
         &self,
         options: ToolOptions,
     ) -> (ToolOptionsWire, BTreeSet<PackageName>) {
-        let mut conflicts = options.legacy_build_overrides();
-        conflicts.retain(|name| !self.rules.overrides.contains(name));
-        let lists = self
-            .receipt_lists
-            .clone()
-            .for_options(&options, &self.rules.overrides);
+        let conflicts = options.overlapping_build_rules();
+        let lists = self.receipt_lists.clone().for_options(&options, &conflicts);
         let mut options = ToolOptionsWire::from_options(options, lists);
         if !conflicts.is_empty() {
             let (exceptions, original) = if options.no_build == Some(true) {
@@ -2794,10 +2792,15 @@ impl ToolBuildDefaults {
             wire.no_binary = None;
         }
         let mut options = ToolOptions::from_wire(wire);
+        // Infer an override from overlapping lists only when the receipt
+        // records neither explicit CLI restrictions nor a conflict.
         if let Some(overrides) = overrides {
             self.rules.overrides = overrides;
-        } else if conflicts.is_empty() {
-            self.rules.overrides = options.legacy_build_overrides();
+        } else if conflicts.is_empty()
+            && self.rules.no_build_package.is_empty()
+            && self.rules.no_binary_package.is_empty()
+        {
+            self.rules.overrides = options.overlapping_build_rules();
         }
         self.receipt_lists = ToolReceiptLists {
             build_restrictions: options.no_build_package.take(),
@@ -2821,8 +2824,7 @@ impl ToolBuildDefaults {
                 .get_or_insert_default()
                 .extend(additional_source_exclusions);
         }
-        let effective =
-            lists.into_effective(options.no_build, options.no_binary, &self.rules.overrides);
+        let effective = lists.into_effective(options.no_build, options.no_binary, conflicts);
         options.no_build_package = effective.build_restrictions;
         options.no_binary_package = effective.wheel_restrictions;
         options.no_sources_package = effective.source_exclusions;
@@ -2831,9 +2833,9 @@ impl ToolBuildDefaults {
 }
 
 impl ToolOptions {
-    /// Before receipts recorded overrides, a global ban ignored its own package
-    /// list. A name in both lists was an exception to that ban.
-    fn legacy_build_overrides(&self) -> BTreeSet<PackageName> {
+    /// Packages on both lists under a single global ban. Older versions
+    /// ignore the global ban's own list and treat these names as exceptions.
+    fn overlapping_build_rules(&self) -> BTreeSet<PackageName> {
         if let (Some(build), Some(binary)) = (&self.no_build_package, &self.no_binary_package)
             && matches!(
                 (self.no_build, self.no_binary),
