@@ -2636,9 +2636,9 @@ pub struct ToolOptionsWire {
     compile_bytecode: Option<bool>,
     no_sources: Option<bool>,
     no_sources_package: Option<Vec<PackageName>>,
-    pub no_build: Option<bool>,
+    no_build: Option<bool>,
     no_build_package: Option<Vec<PackageName>>,
-    pub no_binary: Option<bool>,
+    no_binary: Option<bool>,
     no_binary_package: Option<Vec<PackageName>>,
     torch_backend: Option<TorchMode>,
 }
