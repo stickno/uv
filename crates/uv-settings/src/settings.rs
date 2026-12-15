@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use uv_cache_info::CacheKey;
 use uv_configuration::{
-    AddBoundsKind, AnnotationStyle, Attestations, BuildIsolation, BuildOptions, ExcludeDependency,
+    AddBoundsKind, AnnotationStyle, Attestations, BuildIsolation, ExcludeDependency,
     ExcludeNewerPackage, ForkStrategy, IndexStrategy, KeyringProviderType, PackageNameSpecifier,
     PrereleaseMode, PrereleasePackage, ProxyUrl, Reinstall, RequiredVersion, ResolutionMode,
     TargetTriple, TrustedHost, TrustedPublishing, Upgrade,
@@ -719,13 +719,6 @@ fn normalize_package_names(packages: Option<Vec<PackageName>>) -> Option<Vec<Pac
     Some(packages)
 }
 
-fn sorted_package_names(packages: Option<Vec<PackageName>>) -> Vec<PackageName> {
-    let mut packages = packages.unwrap_or_default();
-    packages.sort_unstable();
-    packages.dedup();
-    packages
-}
-
 impl ResolverInstallerOptions {
     /// Record where the CLI overrides a configured restriction for future tool upgrades.
     /// Replacing a rule in the receipt alone doesn't override a new restriction
@@ -733,14 +726,14 @@ impl ResolverInstallerOptions {
     pub fn build_overrides(&self, defaults: &Self) -> BTreeSet<PackageName> {
         let mut overrides = BTreeSet::new();
         if self.no_build != Some(false)
-            && defaults.no_binary.is_none()
+            && defaults.no_binary != Some(false)
             && let (Some(cli), Some(configured)) =
                 (&self.no_build_package, &defaults.no_binary_package)
         {
             overrides.extend(cli.iter().filter(|name| configured.contains(name)).cloned());
         }
         if self.no_binary != Some(false)
-            && defaults.no_build.is_none()
+            && defaults.no_build != Some(false)
             && let (Some(cli), Some(configured)) =
                 (&self.no_binary_package, &defaults.no_build_package)
         {
@@ -2536,14 +2529,25 @@ impl ToolOptions {
         &self == receipt || self.normalized_for_reuse() == receipt.clone().normalized_for_reuse()
     }
 
-    fn normalized_for_reuse(mut self) -> (Self, BuildOptions) {
-        let build_options = BuildOptions::from_args(
-            self.no_binary.take(),
-            sorted_package_names(self.no_binary_package.take()),
-            self.no_build.take(),
-            sorted_package_names(self.no_build_package.take()),
-        );
-        (self, build_options)
+    fn normalized_for_reuse(mut self) -> Self {
+        for (global, packages) in [
+            (&mut self.no_build, &mut self.no_build_package),
+            (&mut self.no_binary, &mut self.no_binary_package),
+        ] {
+            // Older receipts keep names even when a global flag made the list
+            // inactive. A reset with no active names is equivalent to no restriction.
+            if global.is_some() {
+                *packages = None;
+                *global = global.filter(|enabled| *enabled);
+            } else if let Some(names) = packages {
+                names.sort_unstable();
+                names.dedup();
+                if names.is_empty() {
+                    *packages = None;
+                }
+            }
+        }
+        self
     }
 
     /// Record the upstream indexes and their artifact URLs used to resolve the tool.
