@@ -375,6 +375,13 @@ async fn upgrade_tool(
         saved.wheel_restrictions.clone(),
         filesystem.no_binary_package.clone(),
     );
+    let no_sources_package = upgraded_package_list(
+        args.no_sources_package
+            .clone()
+            .or_else(|| environment_options.no_sources_package.clone()),
+        receipt.no_sources_package.clone(),
+        filesystem.no_sources_package.clone(),
+    );
     receipt.apply_receipt_overrides(&saved.rules.overrides);
 
     // A reset in the receipt outranks the environment, which outranks file resets.
@@ -398,7 +405,7 @@ async fn upgrade_tool(
     {
         names.retain(|name| saved.rules.no_binary_package.contains(name));
     }
-    let mut defaults = defaults.with_build_environment(environment_options);
+    let mut defaults = defaults.with_package_environment(environment_options);
 
     // A package list from the environment supersedes a file reset. Only save
     // resets that still apply when the tool's own named rules are added.
@@ -482,6 +489,7 @@ async fn upgrade_tool(
     options.retain_receipt_lists(
         no_build_package,
         no_binary_package,
+        no_sources_package,
         &build_defaults.rules.overrides,
     );
 

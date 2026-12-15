@@ -751,7 +751,7 @@ pub struct ToolBuildRules {
 impl ResolverInstallerOptions {
     /// Apply file resets before adding package restrictions from the environment.
     #[must_use]
-    pub fn with_build_environment(mut self, environment: &PackageEnvironment) -> Self {
+    pub fn with_package_environment(mut self, environment: &PackageEnvironment) -> Self {
         if let Some(names) = &environment.no_build_package {
             if self.no_build == Some(false) {
                 self.no_build = None;
@@ -766,6 +766,10 @@ impl ResolverInstallerOptions {
             }
             self.no_binary_package = Some(names.clone()).combine(self.no_binary_package);
         }
+        self.no_sources_package = environment
+            .no_sources_package
+            .clone()
+            .combine(self.no_sources_package);
         self
     }
 
@@ -814,6 +818,7 @@ impl ResolverInstallerOptions {
         &mut self,
         no_build_package: Option<Vec<PackageName>>,
         no_binary_package: Option<Vec<PackageName>>,
+        no_sources_package: Option<Vec<PackageName>>,
         overrides: &BTreeSet<PackageName>,
     ) {
         let mut receipt = Self {
@@ -840,6 +845,14 @@ impl ResolverInstallerOptions {
             )
         {
             self.no_binary_package = no_binary_package;
+        }
+        if self.no_sources.is_some()
+            || same_package_names(
+                self.no_sources_package.as_deref(),
+                no_sources_package.as_deref(),
+            )
+        {
+            self.no_sources_package = no_sources_package;
         }
     }
 
