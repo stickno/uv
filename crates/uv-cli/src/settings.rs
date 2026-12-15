@@ -1122,7 +1122,6 @@ impl ToolInstallSettings {
         options.retain_receipt_lists(
             no_build_package.clone(),
             no_binary_package.clone(),
-            no_sources_package,
             &rules.overrides,
         );
         let build_defaults = ToolBuildDefaults {
@@ -1131,6 +1130,7 @@ impl ToolInstallSettings {
             build_restrictions: no_build_package,
             wheel_restrictions: no_binary_package,
             rules,
+            source_exclusions: no_sources_package,
         };
         if torch_backend.is_some() {
             settings.resolver.torch_backend = torch_backend;

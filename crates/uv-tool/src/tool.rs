@@ -8,9 +8,11 @@ use toml_edit::{Array, Item, Table, Value, value};
 use uv_configuration::ExcludeDependency;
 use uv_distribution_types::{NameRequirementSpecification, Requirement};
 use uv_fs::{PortablePath, Simplified};
+use uv_installer::SitePackages;
 use uv_macros::DeserializeUntagged;
 use uv_normalize::PackageName;
 use uv_pypi_types::VerbatimParsedUrl;
+use uv_python_interpreter::PythonEnvironment;
 use uv_python_types::PythonRequest;
 use uv_settings::{ToolBuildDefaults, ToolBuildRules, ToolOptions, ToolOptionsWire};
 
@@ -68,6 +70,8 @@ struct ToolWire {
     build_overrides: Option<BTreeSet<PackageName>>,
     #[serde(default)]
     build_conflicts: BTreeSet<PackageName>,
+    #[serde(default)]
+    additional_source_exclusions: BTreeSet<PackageName>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, DeserializeUntagged)]
@@ -83,6 +87,9 @@ enum RequirementWire {
 
 impl From<Tool> for ToolWire {
     fn from(tool: Tool) -> Self {
+        let additional_source_exclusions = tool
+            .build_defaults
+            .additional_source_exclusions(&tool.options);
         let (options, build_conflicts) = tool.build_defaults.receipt_options(tool.options);
         Self {
             requirements: tool
@@ -98,6 +105,7 @@ impl From<Tool> for ToolWire {
             entrypoints: tool.entrypoints,
             options,
             build_conflicts,
+            additional_source_exclusions,
             reset_no_build: tool.build_defaults.reset_no_build,
             reset_no_binary: tool.build_defaults.reset_no_binary,
             explicit_no_build_package: tool.build_defaults.rules.no_build_package,
@@ -116,6 +124,7 @@ impl TryFrom<ToolWire> for Tool {
             reset_no_binary: tool.reset_no_binary,
             build_restrictions: None,
             wheel_restrictions: None,
+            source_exclusions: None,
             rules: ToolBuildRules {
                 no_build_package: tool.explicit_no_build_package,
                 no_binary_package: tool.explicit_no_binary_package,
@@ -126,6 +135,7 @@ impl TryFrom<ToolWire> for Tool {
             tool.options,
             &tool.build_conflicts,
             tool.build_overrides,
+            tool.additional_source_exclusions,
         );
 
         Ok(Self {
@@ -246,6 +256,30 @@ impl Tool {
             build_defaults,
             ..self
         }
+    }
+
+    /// Only omit names from the list read by older versions of `uvx` if the
+    /// exclusions do not apply to the tool or any of its installed dependencies.
+    pub(crate) fn prepare_source_exclusions(
+        &mut self,
+        environment: &PythonEnvironment,
+    ) -> Result<(), crate::Error> {
+        let additional = self
+            .build_defaults
+            .additional_source_exclusions(&self.options);
+        if !additional.is_empty() {
+            let packages = SitePackages::from_environment(environment).map_err(|err| {
+                crate::Error::EnvironmentRead(environment.root().to_path_buf(), err.to_string())
+            })?;
+            if additional
+                .iter()
+                .any(|name| !packages.get_packages(name).is_empty())
+            {
+                self.build_defaults
+                    .use_effective_source_exclusions(&self.options);
+            }
+        }
+        Ok(())
     }
 
     /// Returns the TOML table for this tool.
@@ -391,12 +425,19 @@ impl Tool {
             table.insert("reset-no-binary", value(true));
         }
         let (options, conflicts) = self.build_defaults.receipt_options(self.options.clone());
+        let additional_source_exclusions = self
+            .build_defaults
+            .additional_source_exclusions(&self.options);
         let rules = &self.build_defaults.rules;
         for (key, names) in [
             ("explicit-no-build-package", &rules.no_build_package),
             ("explicit-no-binary-package", &rules.no_binary_package),
             ("build-overrides", &rules.overrides),
             ("build-conflicts", &conflicts),
+            (
+                "additional-source-exclusions",
+                &additional_source_exclusions,
+            ),
         ] {
             if !names.is_empty() {
                 table.insert(

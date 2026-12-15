@@ -1263,6 +1263,7 @@ fn tool_install_baseline() {
                 no_binary_package: {},
                 overrides: {},
             },
+            source_exclusions: None,
         },
         force: false,
         editable: false,

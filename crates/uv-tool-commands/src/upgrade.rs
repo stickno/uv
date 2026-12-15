@@ -379,7 +379,7 @@ async fn upgrade_tool(
         args.no_sources_package
             .clone()
             .or_else(|| environment_options.no_sources_package.clone()),
-        receipt.no_sources_package.clone(),
+        saved.source_exclusions.clone(),
         filesystem.no_sources_package.clone(),
     );
     receipt.apply_receipt_overrides(&saved.rules.overrides);
@@ -484,12 +484,12 @@ async fn upgrade_tool(
         build_restrictions: no_build_package.clone(),
         wheel_restrictions: no_binary_package.clone(),
         rules,
+        source_exclusions: no_sources_package,
     };
     let settings = ResolverInstallerSettings::try_from(options.clone())?;
     options.retain_receipt_lists(
         no_build_package,
         no_binary_package,
-        no_sources_package,
         &build_defaults.rules.overrides,
     );
 
@@ -780,6 +780,7 @@ async fn upgrade_tool(
         }
         installed_tools.add_tool_receipt(
             name,
+            &environment,
             existing_tool_receipt
                 .clone()
                 .with_options(options, build_defaults),

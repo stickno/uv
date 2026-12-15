@@ -736,6 +736,7 @@ pub struct ToolBuildDefaults {
     pub build_restrictions: Option<Vec<PackageName>>,
     pub wheel_restrictions: Option<Vec<PackageName>>,
     pub rules: ToolBuildRules,
+    pub source_exclusions: Option<Vec<PackageName>>,
 }
 
 /// Named CLI restrictions saved for future tool upgrades. A configuration reset
@@ -818,7 +819,6 @@ impl ResolverInstallerOptions {
         &mut self,
         no_build_package: Option<Vec<PackageName>>,
         no_binary_package: Option<Vec<PackageName>>,
-        no_sources_package: Option<Vec<PackageName>>,
         overrides: &BTreeSet<PackageName>,
     ) {
         let mut receipt = Self {
@@ -845,14 +845,6 @@ impl ResolverInstallerOptions {
             )
         {
             self.no_binary_package = no_binary_package;
-        }
-        if self.no_sources.is_some()
-            || same_package_names(
-                self.no_sources_package.as_deref(),
-                no_sources_package.as_deref(),
-            )
-        {
-            self.no_sources_package = no_sources_package;
         }
     }
 
@@ -2663,6 +2655,28 @@ pub struct ToolOptionsWire {
 }
 
 impl ToolBuildDefaults {
+    /// Older versions of `uvx` ignore `UV_NO_SOURCES_PACKAGE` when the CLI
+    /// supplies a list. Store any additional names separately for upgrades.
+    pub fn additional_source_exclusions(&self, options: &ToolOptions) -> BTreeSet<PackageName> {
+        if options.no_sources.is_some() {
+            return BTreeSet::new();
+        }
+        let original = self.source_exclusions.as_deref().unwrap_or_default();
+        options
+            .no_sources_package
+            .iter()
+            .flatten()
+            .filter(|name| !original.contains(name))
+            .cloned()
+            .collect()
+    }
+
+    /// An older updater also needs the exclusions that affect installed packages.
+    pub fn use_effective_source_exclusions(&mut self, options: &ToolOptions) {
+        self.source_exclusions
+            .clone_from(&options.no_sources_package);
+    }
+
     /// Older upgraders treat the opposite list as exceptions to a global ban.
     /// They cannot reject both formats for one package. Keep the exceptions
     /// they recognize, without adding any from a merged environment list.
@@ -2673,6 +2687,9 @@ impl ToolBuildDefaults {
         let mut conflicts = options.legacy_build_overrides();
         conflicts.retain(|name| !self.rules.overrides.contains(name));
         let mut options = ToolOptionsWire::from(options);
+        options
+            .no_sources_package
+            .clone_from(&self.source_exclusions);
         if !conflicts.is_empty() {
             let (exceptions, original) = if options.no_build == Some(true) {
                 (&mut options.no_binary_package, &self.wheel_restrictions)
@@ -2705,6 +2722,7 @@ impl ToolBuildDefaults {
         mut wire: ToolOptionsWire,
         conflicts: &BTreeSet<PackageName>,
         overrides: Option<BTreeSet<PackageName>>,
+        additional_source_exclusions: BTreeSet<PackageName>,
     ) -> ToolOptions {
         if self.reset_no_build {
             wire.no_build = None;
@@ -2712,6 +2730,13 @@ impl ToolBuildDefaults {
         if self.reset_no_binary {
             wire.no_binary = None;
         }
+        self.source_exclusions.clone_from(&wire.no_sources_package);
+        if !additional_source_exclusions.is_empty() {
+            wire.no_sources_package
+                .get_or_insert_default()
+                .extend(additional_source_exclusions);
+        }
+        wire.no_sources_package = normalize_package_names(wire.no_sources_package);
         let mut options = ToolOptions::from(wire);
         self.build_restrictions
             .clone_from(&options.no_build_package);
