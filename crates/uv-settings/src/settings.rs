@@ -33,7 +33,10 @@ use uv_workspace::pyproject::{
 };
 
 use crate::index_environment::{apply_artifact_base_urls, default_index_is_proxy};
-use crate::{Combine, EnvironmentOptions, FilesystemOptions, IndexSettingsError, ParsedOptions};
+use crate::{
+    Combine, EnvironmentOptions, FilesystemOptions, IndexSettingsError, PackageEnvironment,
+    ParsedOptions,
+};
 
 /// A `pyproject.toml` with an (optional) `[tool.uv]` section.
 #[allow(dead_code)]
@@ -734,8 +737,8 @@ pub struct ToolBuildDefaults {
 }
 
 /// Named CLI restrictions saved for future tool upgrades. A configuration reset
-/// can clear inherited names. Only a rule that displaced an opposing restriction
-/// should override that restriction again on the next upgrade.
+/// can clear inherited names. Only an explicit override of an environment or
+/// file restriction should override that restriction again on the next upgrade.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ToolBuildRules {
     pub no_build_package: BTreeSet<PackageName>,
@@ -746,7 +749,7 @@ pub struct ToolBuildRules {
 impl ResolverInstallerOptions {
     /// Apply file resets before adding package restrictions from the environment.
     #[must_use]
-    pub fn with_build_environment(mut self, environment: &EnvironmentOptions) -> Self {
+    pub fn with_build_environment(mut self, environment: &PackageEnvironment) -> Self {
         if let Some(names) = &environment.no_build_package {
             if self.no_build == Some(false) {
                 self.no_build = None;
